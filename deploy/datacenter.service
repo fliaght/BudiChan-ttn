@@ -4,7 +4,7 @@
 #   sudo systemctl daemon-reload && sudo systemctl enable --now datacenter
 # Show logs: journalctl -u datacenter -f
 #
-# Before use, replace <USER> and /path/to/BuddyChan with your own values.
+# Before use, replace <USER> and /path/to/BudiChan-ttn with your own values.
 
 [Unit]
 Description=LoRa Data Center (port 9010)
@@ -14,8 +14,8 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=<USER>
-WorkingDirectory=/path/to/BuddyChan
-ExecStart=/path/to/BuddyChan/.venv/bin/python -m app
+WorkingDirectory=/path/to/BudiChan-ttn
+ExecStart=/path/to/BudiChan-ttn/.venv/bin/python -m app
 Restart=always
 RestartSec=5
 

@@ -1,4 +1,4 @@
-# BuddyChan · LoRa Data Center
+# BudiChan-ttn · LoRa Data Center
 
 A small data center for LoRa sensor devices. It pulls sensor messages from a LoRa / TTN gateway on a schedule, stores them in SQLite, and gives them to downstream apps through a simple HTTP API. A web dashboard shows the health of the whole pipeline.
 
@@ -44,8 +44,8 @@ Example: `GET /api/v1/latest`
 You need Python 3.12 or newer (or Docker).
 
 ```bash
-git clone https://github.com/<you>/BuddyChan.git
-cd BuddyChan
+git clone https://github.com/fliaght/BudiChan-ttn.git
+cd BudiChan-ttn
 cp .env.example .env     # optional: set DC_API_KEYS here (see below)
 ./run.sh                 # first run creates config.yaml and .venv, installs packages; listens on 127.0.0.1:9010
 ```
