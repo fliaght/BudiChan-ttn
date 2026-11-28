@@ -1,0 +1,209 @@
+# =====================================================================
+#  Data Center - example config
+#
+#  This file is the template that is kept in the repository.
+#  Your real settings live in config.yaml, which git ignores:
+#      cp config.example.yaml config.yaml        (run.sh does this for you the first time)
+#  Then edit config.yaml for your own setup.
+#
+#  For day-to-day changes you usually only edit config.yaml:
+#    - add or remove an upstream source    -> sources
+#    - upstream renamed a field / new sensor -> sources[].field_map + metrics
+#    - change how long data is kept / how often we poll
+#                                         -> retention / sources[].interval_seconds
+#
+#  Do NOT put secrets (API keys, push token) here.
+#  Put them in .env or in environment variables. See .env.example.
+#  The tests always use this example file, so they do not depend on your config.yaml.
+# =====================================================================
+
+server:
+  host: 127.0.0.1        # Cloudflare Tunnel connects on localhost. In Docker, DC_HOST sets this to 0.0.0.0
+  port: 9010
+  cors_origins: ["*"]    # Which websites may call the API from a browser. Use a list of domains to restrict it.
+
+api:
+  slot_minutes: 15          # latest / day group reports into time slots of this length (:00, :15, :30, :45)
+  timezone: Europe/Berlin   # "a day" in day / daysum is a day in this time zone; times are shown in it too
+
+database:
+  path: data/datacenter.db   # relative to the project folder
+
+retention:
+  raw_payload_days: 30   # Days to keep the raw upstream JSON (0 = forever). Needed to re-parse after a mapping change.
+  fetch_log_days: 30     # Days to keep the poll log (0 = forever)
+  readings_days: 0       # Days to keep measurements (0 = forever)
+
+monitor:
+  device_offline_after_minutes: 35   # A device with no new data for this long is shown as offline.
+                                     # Demis sensors report every 15 min, so 35 = one lost report is still "online"
+
+# ---------------------------------------------------------------------
+#  Upstream sources. Each source = one URL + one parser + one field map.
+#  New upstream format? Write a parser in app/parsers/, register it,
+#  then use its name here.
+# ---------------------------------------------------------------------
+sources:
+  - id: track2                       # Source ID. It becomes the prefix of device_id, so do not change it later.
+    name: "42 Kaiserslautern · Track2 LoRa gateway"
+    url: "https://flow.42kaiserslautern.de/webhook/track2?kit=4"
+    # Remove ?kit=4 to get all kits (1-6) in one call. The parser understands both formats.
+    # Note: the API shows only the device number as "id", so all sources must use different
+    # numbers. The Demis demo sensors use 1-3: change them first if you pull all kits.
+    parser: kl_track2
+    enabled: true
+    interval_seconds: 60             # How often we poll. The upstream keeps the last ~20 entries, so 60 s loses nothing.
+    timeout_seconds: 15
+    options:
+      # Also store "aktuell" (the current snapshot) with the time of "letzte_meldung"?
+      # Default: no. We only trust "verlauf", where every entry has its own timestamp.
+      # This avoids mixing values from different times into one row.
+      ingest_current: false
+    # Upstream field name -> our metric name (a key in "metrics" below).
+    # Fields that are not listed here are NOT lost: they are stored as "raw.<field name>",
+    # and the dashboard shows them under "Unmapped upstream fields".
+    # Kit 4 re-uses the upstream fields for its own sensors (spec from the kit 4 team, 2026-11-28):
+    #   count = cars + bikes, laerm = cars, feuchte = bikes, richtung = people,
+    #   geschwindigkeit = highest speed of the window in m/s. Every count is for one message window (2 min).
+    field_map:
+      count: vehicles
+      laerm: cars
+      feuchte: bicycles
+      richtung: pedestrians
+      temperatur: temperature
+      feinstaub_pm25: pm2_5
+      feinstaub_pm10: pm10
+      geschwindigkeit: max_speed
+      intervall_min: interval_min
+    # Device details the upstream does not send. They win over the upstream values.
+    # lat / lon: EPSG:4326 (WGS 84) decimal degrees.
+    devices:
+      "4":
+        location: "42 Kaiserslautern"
+        lat: 49.440346               # Eisenbahnstraße 42, 67655 Kaiserslautern (OpenStreetMap: "42kaiserslautern")
+        lon: 7.771338
+
+  # Demis system: DEMO sensors with fake data. They send the same sensors as kit 4, every 2 minutes.
+  # No URL: the data center makes the reports itself (app/generators.py), in the format of the
+  # "demis" parser (app/parsers/demis.py). On start it fills the last backfill_days days,
+  # then every sensor reports every interval_seconds, on the clock (every even minute).
+  # To remove the demo data: set enabled: false, restart, then run
+  #   .venv/bin/python -m app.cli clear demis --yes
+  - id: demis
+    name: "Demis system (demo data)"
+    parser: demis
+    generator: demis
+    enabled: true
+    interval_seconds: 120            # one report every 2 minutes, like kit 4
+    options:
+      backfill_days: 2               # history to make on the first start
+      timezone: Europe/Berlin        # daily traffic pattern follows local time
+      # cars / pedestrians / bicycles = the count in the busiest 2-minute window of a normal weekday.
+      # weekend_factor scales the counts on Saturday and Sunday. pm2_5 = normal PM2.5 level (µg/m³).
+      # speed_limit_kmh sets the typical highest speed. lat / lon are approximate.
+      sensors:
+        - id: "1"
+          location: "Stiftsplatz, Kaiserslautern"
+          lat: 49.4440
+          lon: 7.7687
+          cars: 6
+          pedestrians: 30
+          bicycles: 3
+          weekend_factor: 1.1
+          temperature_offset: 0.6    # city centre is a bit warmer
+          pm2_5: 9
+          speed_limit_kmh: 30
+        - id: "2"
+          location: "Mainzer Tor, Kaiserslautern"
+          lat: 49.4458
+          lon: 7.7752
+          cars: 21
+          pedestrians: 7
+          bicycles: 2
+          weekend_factor: 0.8
+          temperature_offset: 0.3
+          pm2_5: 12
+          speed_limit_kmh: 50
+        - id: "3"
+          location: "University campus, Kaiserslautern"
+          lat: 49.4241
+          lon: 7.7531
+          cars: 5
+          pedestrians: 16
+          bicycles: 6
+          weekend_factor: 0.35
+          temperature_offset: -0.5
+          pm2_5: 6
+          speed_limit_kmh: 30
+    field_map:
+      vehicles: vehicles
+      cars: cars
+      bicycles: bicycles
+      pedestrians: pedestrians
+      temperature: temperature
+      pm2_5: pm2_5
+      pm10: pm10
+      max_speed: max_speed
+      interval_min: interval_min
+
+# ---------------------------------------------------------------------
+#  Metric catalog: names, units and descriptions of the sensors.
+#  aggregate = how the API merges the messages of one device inside one time slot (api.slot_minutes):
+#    sum (counts), mean (levels like temperature), max, min, or last (the newest message).
+#  Fields that are not in this list are merged with "last".
+# ---------------------------------------------------------------------
+metrics:
+  vehicles:
+    label: Total vehicles
+    unit: count
+    type: number
+    aggregate: sum
+    description: Cars + bicycles detected (the number used for the official hackathon scoring)
+  cars:
+    label: Cars
+    unit: count
+    type: number
+    aggregate: sum
+    description: Cars detected
+  bicycles:
+    label: Bicycles
+    unit: count
+    type: number
+    aggregate: sum
+    description: Bicycles detected
+  pedestrians:
+    label: Pedestrians
+    unit: count
+    type: number
+    aggregate: sum
+    description: Pedestrians detected
+  temperature:
+    label: Temperature
+    unit: "°C"
+    type: number
+    aggregate: mean
+    description: Air temperature (BMP280). Missing when the sensor is disconnected
+  pm2_5:
+    label: PM2.5
+    unit: "µg/m³"
+    type: number
+    aggregate: mean
+    description: Fine dust, mass concentration of particles up to 2.5 µm
+  pm10:
+    label: PM10
+    unit: "µg/m³"
+    type: number
+    aggregate: mean
+    description: Dust, mass concentration of particles up to 10 µm
+  max_speed:
+    label: Max speed
+    unit: "m/s"
+    type: number
+    aggregate: max
+    description: Highest speed recorded in the message window (not an average). Multiply by 3.6 for km/h
+  interval_min:
+    label: Report interval
+    unit: min
+    type: number
+    aggregate: last
+    description: How often the device sends a message, in minutes

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Data Center · Monitor</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>Data Center · Monitor</h1>
+      <span id="overall" class="pill pill-neutral"><span class="pill-icon">…</span><span>Loading</span></span>
+    </div>
+    <nav class="links">
+      <a href="/guide">Downstream guide</a>
+      <a href="/docs">API docs</a>
+      <span id="updated" class="muted"></span>
+    </nav>
+  </header>
+
+  <main>
+    <div id="banner" class="banner" hidden></div>
+
+    <section class="tiles" id="tiles" aria-label="Overview"></section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Sources</h2>
+        <span class="muted small">Upstream polling status</span>
+      </div>
+      <div class="table-wrap"><table id="sources" class="grid"></table></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Measurements stored in the last 24 hours (per hour)</h2>
+        <span class="muted small" id="chart-note"></span>
+      </div>
+      <div id="chart" class="chart" role="img" aria-label="Bar chart: measurements stored per hour, last 24 hours"></div>
+      <div id="tooltip" class="tooltip" role="status" hidden></div>
+      <details class="table-toggle">
+        <summary>Show as table</summary>
+        <div class="table-wrap"><table id="hourly-table" class="grid compact"></table></div>
+      </details>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Devices</h2>
+        <span class="muted small" id="device-note"></span>
+      </div>
+      <div class="table-wrap"><table id="devices" class="grid"></table></div>
+    </section>
+
+    <section class="card" id="unmapped-card" hidden>
+      <div class="card-head">
+        <h2>Unmapped upstream fields</h2>
+        <span class="muted small">Saved as raw.&lt;field name&gt;. Add them to field_map in config.yaml, then re-parse.</span>
+      </div>
+      <div class="table-wrap"><table id="unmapped" class="grid compact"></table></div>
+    </section>
+
+    <div class="two-col">
+      <section class="card">
+        <div class="card-head"><h2>Database</h2></div>
+        <table id="database" class="kv"></table>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>Settings</h2></div>
+        <table id="config" class="kv"></table>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Recent polls</h2>
+        <span class="muted small">Last 25</span>
+      </div>
+      <div class="table-wrap"><table id="fetches" class="grid compact"></table></div>
+    </section>
+  </main>
+
+  <footer class="muted small" id="footer"></footer>
+  <script src="/static/dashboard.js"></script>
+</body>
+</html>

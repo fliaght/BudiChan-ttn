@@ -1,0 +1,19 @@
+services:
+  datacenter:
+    build: .
+    container_name: datacenter
+    restart: unless-stopped
+    # Run as your own host user so ./data is writable (run mkdir -p data first)
+    user: "${DC_UID:-1000}:${DC_GID:-1000}"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Requests come in through the Docker gateway; trust its X-Forwarded-* headers
+      FORWARDED_ALLOW_IPS: "*"
+    ports:
+      - "127.0.0.1:9010:9010"   # localhost only; Cloudflare Tunnel makes it public
+    volumes:
+      - ./data:/srv/datacenter/data           # keeps the database file on the host
+      - ./config.yaml:/srv/datacenter/config.yaml:ro    # run "cp config.example.yaml config.yaml" first
+      - ./docs:/srv/datacenter/docs:ro

@@ -1,0 +1,148 @@
+:root {
+  color-scheme: light;
+  --bg: #f6f7f9;
+  --surface-1: #ffffff;
+  --surface-2: #f1f3f5;
+  --border: #e3e6ea;
+  --grid: #eceef1;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --link: #1b64be;
+  --series-1: #257de0;
+  --series-1-hover: #1b64be;
+  --good: #0aac23;
+  --warning: #fbb315;
+  --serious: #f18a59;
+  --critical: #dc3c3d;
+  --neutral: #9c9c9c;
+  --banner-bg: #fff6e0;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .04);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #111111;
+    --surface-1: #191919;
+    --surface-2: #222222;
+    --border: #2e2e2e;
+    --grid: #2a2a2a;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --link: #6aabf1;
+    --series-1: #338ced;
+    --series-1-hover: #6aabf1;
+    --banner-bg: #3a2e10;
+    --shadow: none;
+  }
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text-primary);
+}
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.muted { color: var(--text-secondary); }
+.small { font-size: 12px; }
+.num { font-variant-numeric: tabular-nums; }
+
+.topbar {
+  display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+  padding: 14px 24px; background: var(--surface-1); border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; z-index: 5;
+}
+.brand { display: flex; align-items: center; gap: 12px; }
+.topbar h1 { font-size: 17px; margin: 0; font-weight: 600; }
+.links { display: flex; gap: 16px; align-items: center; }
+
+main { max-width: 1280px; margin: 0 auto; padding: 20px 24px 8px; display: grid; gap: 16px; }
+footer { max-width: 1280px; margin: 0 auto; padding: 8px 24px 24px; }
+
+.banner {
+  background: var(--banner-bg); border: 1px solid var(--warning); border-radius: 8px;
+  padding: 10px 14px;
+}
+
+/* --- overview tiles --- */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.tile {
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px;
+  padding: 14px 16px; box-shadow: var(--shadow);
+}
+.tile .label { color: var(--text-secondary); font-size: 12px; }
+.tile .value { font-size: 26px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.tile .sub { color: var(--text-secondary); font-size: 12px; margin-top: 2px; }
+
+/* --- cards --- */
+.card {
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px;
+  padding: 16px; box-shadow: var(--shadow); position: relative; min-width: 0;
+}
+.card-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin-bottom: 10px; }
+.card h2 { font-size: 15px; margin: 0; font-weight: 600; }
+.two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+
+/* --- tables --- */
+.table-wrap { overflow-x: auto; }
+table.grid { width: 100%; border-collapse: collapse; }
+table.grid th {
+  text-align: left; font-weight: 500; color: var(--text-secondary); font-size: 12px;
+  padding: 6px 10px; border-bottom: 1px solid var(--border); white-space: nowrap;
+}
+table.grid td { padding: 8px 10px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+table.grid tr:last-child td { border-bottom: none; }
+table.grid.compact td { padding: 5px 10px; font-size: 13px; }
+table.grid td.r, table.grid th.r { text-align: right; }
+table.kv { border-collapse: collapse; width: 100%; }
+table.kv th { text-align: left; font-weight: 400; color: var(--text-secondary); padding: 4px 16px 4px 0; width: 40%; }
+table.kv td { padding: 4px 0; font-variant-numeric: tabular-nums; }
+.err { color: var(--critical); font-size: 12px; word-break: break-all; }
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+.empty { color: var(--text-secondary); padding: 12px 0; }
+
+/* --- status labels: icon + text; color never carries meaning alone --- */
+.pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px 2px 8px; border-radius: 999px;
+  font-size: 12px; font-weight: 500; white-space: nowrap; border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text-primary);
+}
+.pill-icon {
+  display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 50%;
+  font-size: 10px; font-weight: 700; color: #fff; background: var(--neutral); line-height: 1;
+}
+.pill-good .pill-icon { background: var(--good); }
+.pill-warning .pill-icon { background: var(--warning); color: #191919; }
+.pill-serious .pill-icon { background: var(--serious); color: #191919; }
+.pill-critical .pill-icon { background: var(--critical); }
+
+/* --- small chips for newest values --- */
+.chips { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.chip {
+  background: var(--surface-2); border-radius: 6px; padding: 1px 8px; font-size: 12px; white-space: nowrap;
+}
+.chip b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.chip .muted { margin-right: 4px; }
+
+/* --- bar chart --- */
+.chart { width: 100%; height: 220px; }
+.chart svg { display: block; overflow: visible; }
+.chart .axis text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart .gridline { stroke: var(--grid); stroke-width: 1; }
+.chart .baseline { stroke: var(--border); stroke-width: 1; }
+.chart .bar { fill: var(--series-1); }
+.chart .hit { fill: transparent; cursor: default; outline: none; }
+.chart .hit:hover + .bar, .chart .hit:focus + .bar { fill: var(--series-1-hover); }
+.chart .fail-mark { fill: var(--critical); }
+.chart .fail-mark-text { fill: #fff; font-size: 9px; font-weight: 700; }
+.tooltip {
+  position: absolute; pointer-events: none; z-index: 10; min-width: 150px;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 10px; box-shadow: 0 4px 16px rgba(0, 0, 0, .12); font-size: 12px;
+}
+.tooltip .tt-value { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tooltip .tt-key { display: inline-block; width: 12px; height: 2px; background: var(--series-1); vertical-align: middle; margin-right: 6px; }
+.table-toggle { margin-top: 8px; }
+.table-toggle summary { cursor: pointer; color: var(--text-secondary); font-size: 12px; }

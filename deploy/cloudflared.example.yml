@@ -1,0 +1,15 @@
+# Example Cloudflare Tunnel config (for a locally managed tunnel).
+# If you set up the tunnel in the Cloudflare dashboard (Zero Trust -> Networks -> Tunnels),
+# you do not need this file: just set the Public Hostname's Service to  http://localhost:9010
+#
+#   cloudflared tunnel create datacenter
+#   cloudflared tunnel route dns datacenter data.example.com
+#   cloudflared tunnel --config deploy/cloudflared.example.yml run datacenter
+
+tunnel: <TUNNEL-UUID>
+credentials-file: /home/<USER>/.cloudflared/<TUNNEL-UUID>.json
+
+ingress:
+  - hostname: data.example.com
+    service: http://localhost:9010
+  - service: http_status:404

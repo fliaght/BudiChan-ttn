@@ -1,0 +1,23 @@
+# Example systemd service (if you do not use Docker).
+# Install:
+#   sudo cp deploy/datacenter.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now datacenter
+# Show logs: journalctl -u datacenter -f
+#
+# Before use, replace <USER> and /path/to/BuddyChan with your own values.
+
+[Unit]
+Description=LoRa Data Center (port 9010)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=<USER>
+WorkingDirectory=/path/to/BuddyChan
+ExecStart=/path/to/BuddyChan/.venv/bin/python -m app
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
