@@ -23,7 +23,9 @@ server:
   cors_origins: ["*"]    # Which websites may call the API from a browser. Use a list of domains to restrict it.
 
 api:
-  slot_minutes: 15          # latest / day group reports into time slots of this length (:00, :15, :30, :45)
+  slot_minutes: 2           # latest: time slot length (2 = every even minute), the same as the LoRa broadcast
+  day_slot_minutes: 15      # day: time slot length (15 = :00, :15, :30, :45). Fewer points, smaller responses;
+                            # the messages in a slot are merged by each metric's "aggregate" rule
   timezone: Europe/Berlin   # "a day" in day / daysum is a day in this time zone; times are shown in it too
 
 database:
@@ -35,8 +37,8 @@ retention:
   readings_days: 0       # Days to keep measurements (0 = forever)
 
 monitor:
-  device_offline_after_minutes: 35   # A device with no new data for this long is shown as offline.
-                                     # Demis sensors report every 15 min, so 35 = one lost report is still "online"
+  device_offline_after_minutes: 10   # A device with no new data for this long is shown as offline.
+                                     # Devices send every 2 min, so 10 = up to 4 lost messages are still "online"
 
 # ---------------------------------------------------------------------
 #  Upstream sources. Each source = one URL + one parser + one field map.
@@ -52,9 +54,14 @@ sources:
     # numbers. The Demis demo sensors use 1-3: change them first if you pull all kits.
     parser: kl_track2
     enabled: true
-    interval_seconds: 60             # How often we poll. The upstream keeps the last ~20 entries, so 60 s loses nothing.
+    interval_seconds: 120            # Poll at least this often. The upstream keeps the last ~20 entries, so nothing is lost.
     timeout_seconds: 15
     options:
+      # Poll right after each broadcast: kit 4 sends every 120 s, so we poll after_broadcast_seconds after
+      # its next expected message (retry every 5 s for up to 60 s if it is late). Remove both lines to
+      # poll every interval_seconds instead.
+      follow_broadcast_seconds: 120
+      after_broadcast_seconds: 5
       # Also store "aktuell" (the current snapshot) with the time of "letzte_meldung"?
       # Default: no. We only trust "verlauf", where every entry has its own timestamp.
       # This avoids mixing values from different times into one row.

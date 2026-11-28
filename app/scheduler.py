@@ -10,11 +10,27 @@ from .config import Settings, SourceConfig
 from .db import Database
 from .generators import seconds_to_next_slot
 from .ingest import Ingestor
-from .timeutil import to_iso, utcnow
+from .timeutil import parse_iso, to_iso, utcnow
 
 log = logging.getLogger("datacenter.scheduler")
 
 MAINTENANCE_INTERVAL = timedelta(hours=6)
+
+
+def next_poll_delay(now: datetime, newest_message: datetime | None, *, period: float, after: float,
+                    fallback: float, retry: float = 5, max_late: float = 60) -> float:
+    """Seconds until the next poll of a source that follows its device's broadcasts.
+
+    The device sends every `period` seconds. We poll `after` seconds after the next expected broadcast.
+    If that broadcast is late, we check again every `retry` seconds, for up to `max_late` seconds.
+    If the device is silent, we fall back to polling every `fallback` seconds (and re-align once it is back).
+    """
+    if newest_message is None:
+        return fallback
+    wait = (newest_message + timedelta(seconds=period + after) - now).total_seconds()
+    if wait > 0:
+        return min(wait, fallback)
+    return retry if -wait < max_late else fallback
 
 
 class Scheduler:
@@ -53,10 +69,21 @@ class Scheduler:
                 log.exception("[%s] Unexpected error while polling", source.id)
             delay = source.interval_seconds
             if source.generator:
-                # Fake sensors report on the clock (for 15 min: :00, :15, :30, :45), like real ones would
+                # Fake sensors report on the clock (for 2 min: every even minute), like real ones would
                 delay = seconds_to_next_slot(utcnow(), source.interval_seconds) + 2
+            elif source.options.get("follow_broadcast_seconds"):
+                # Poll right after the device's next broadcast instead of at random times
+                newest = await asyncio.to_thread(self._newest_message, source)
+                delay = next_poll_delay(utcnow(), newest, period=float(source.options["follow_broadcast_seconds"]),
+                                        after=float(source.options.get("after_broadcast_seconds", 5)),
+                                        fallback=source.interval_seconds)
             self.next_poll_at[source.id] = utcnow() + timedelta(seconds=delay)
             await asyncio.sleep(delay)
+
+    def _newest_message(self, source: SourceConfig) -> datetime | None:
+        with self.db.connect() as conn:
+            times = [parse_iso(t) for t in repo.last_ts_by_device(conn, source.id).values()]
+        return max(times, default=None)
 
     async def _maintenance_loop(self) -> None:
         while True:

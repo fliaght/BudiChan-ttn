@@ -179,6 +179,11 @@ def slot_reports(conn: sqlite3.Connection, *, step_seconds: int, since: str, unt
     return conn.execute(sql, (since, until)).fetchall()
 
 
+def devices_between(conn: sqlite3.Connection, since: str, until: str) -> set[str]:
+    return {r[0] for r in conn.execute("SELECT DISTINCT device_id FROM reading WHERE ts >= ? AND ts < ?",
+                                       (since, until))}
+
+
 def number_values(conn: sqlite3.Connection, *, since: str, until: str) -> list[sqlite3.Row]:
     """For /daysum: every number measurement in [since, until), sorted by device number and metric."""
     return conn.execute(

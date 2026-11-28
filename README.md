@@ -4,7 +4,7 @@ A small data center for LoRa sensor devices. It pulls sensor messages from a LoR
 
 It was built for the 42 Kaiserslautern hackathon (Track2). Our device there is **kit 4**: it counts cars, bicycles and pedestrians, and measures temperature, fine dust (PM2.5 / PM10) and peak speed.
 
-- **Simple API**: three endpoints (`latest`, `day`, `daysum`) for downstream apps. 15-minute recordings, German local time, locations in EPSG:4326.
+- **Simple API**: three endpoints (`latest`, `day`, `daysum`) for downstream apps. A new 2-minute recording right after every LoRa broadcast, 15-minute recordings for a whole day, German local time, locations in EPSG:4326.
 - **Config instead of code**: upstream field names, units, merge rules and device locations live in one config file ([`config.example.yaml`](config.example.yaml) is the template).
 - **Nothing gets lost**: every raw upstream message is saved, so data can be parsed again after a mapping change. Unknown fields are kept as `raw.<field>`.
 - **Demo data**: the built-in *Demis system* makes realistic fake sensor data, so frontends can be built before all sensors work.
@@ -15,8 +15,8 @@ It was built for the 42 Kaiserslautern hackathon (Track2). Our device there is *
 | `/` | Monitor dashboard: data sources, devices, amount of stored data, database status, pull log |
 | `/guide` | **Downstream guide** (rendered from [docs/API.md](docs/API.md)). Send this link to downstream users |
 | `/docs` | API docs (Swagger). Generated automatically; you can try calls online |
-| `/api/v1/latest` | The newest recording (all devices in the newest 15-minute time slot) |
-| `/api/v1/day?date=YYYY-MM-DD` | Every recording of one day (German time), oldest first |
+| `/api/v1/latest` | The newest complete recording (all devices in the newest 2-minute time slot) |
+| `/api/v1/day?date=YYYY-MM-DD` | One day (German time) in 15-minute recordings, oldest first |
 | `/api/v1/daysum?date=YYYY-MM-DD` | Average, median and standard deviation of every sensor of every device for one day |
 | `/healthz` | Liveness check |
 
@@ -24,7 +24,7 @@ Example: `GET /api/v1/latest`
 
 ```json
 {
-  "2026-11-28T18:00:00+01:00": [
+  "2026-11-28T19:14:00+01:00": [
     {
       "id": "4",
       "location": {
@@ -32,7 +32,7 @@ Example: `GET /api/v1/latest`
         "coordinates": { "latitude": 49.440346, "longitude": 7.771338 },
         "crs": "EPSG:4326"
       },
-      "sensors": { "vehicles": 18, "cars": 17, "bicycles": 1, "pedestrians": 4,
+      "sensors": { "vehicles": 2, "cars": 2, "bicycles": 0, "pedestrians": 1,
                    "temperature": 5.1, "pm2_5": 5.6, "pm10": 9.2, "max_speed": 13.6, "interval_min": 2 }
     }
   ]
@@ -81,13 +81,14 @@ To keep it running long term, use systemd: [deploy/datacenter.service](deploy/da
 ## How it fits together
 
 ```
-Upstream gateway ──(GET every 60 s)──┐
-Upstream push ─────(POST, optional)──┼─► ingest.py ─► parsers/<format>.py ─► repository.py ─► SQLite
-Demis demo data ───(every 2 min)─────┘   saves the       turns it into one     the only
-                                         raw payload     common structure      SQL layer
-                                             │
-                                             ▼
-                                         fetch_log (result of every pull; used by the dashboard)
+Upstream gateway ──(GET right after each LoRa broadcast)──┐
+Upstream push ──(POST, optional)──────────────────────────┼─► ingest.py ─► parsers/<format>.py ─► repository.py ─► SQLite
+Demis demo data ──(every 2 min)───────────────────────────┘
+                                                              saves the    turns it into one      the only
+                                                              raw payload  common structure       SQL layer
+                                                                  │
+                                                                  ▼
+                                                              fetch_log (result of every pull; used by the dashboard)
 
 Downstream ──► /api/v1/latest | day | daysum   (app/api/v1.py, contract in app/api/schemas.py)
 Browser    ──► /                               (app/static/ + app/api/monitor.py)
@@ -98,11 +99,12 @@ Each layer only depends on the layer below it. A change usually touches only one
 | What you want to change | Where to change it |
 |---|---|
 | Upstream URL, pull interval, add or remove data sources | `config.yaml` → `sources` |
+| Poll right after each broadcast (period, delay) | `config.yaml` → `sources` → `options.follow_broadcast_seconds` / `after_broadcast_seconds` |
 | Upstream field renamed / new sensor field | `config.yaml` → `field_map` + `metrics` |
 | Unit, display name or description of a metric | `config.yaml` → `metrics` |
 | How a sensor is merged inside one time slot (sum / mean / max / min / last) | `config.yaml` → `metrics` → `aggregate` |
 | Location name / coordinates of a device the upstream does not describe | `config.yaml` → `sources` → `devices` (restart; it wins over the upstream) |
-| Length of the time slots / the time zone of "a day" | `config.yaml` → `api.slot_minutes` / `api.timezone` |
+| Length of the time slots (`latest` / `day`) / the time zone of "a day" | `config.yaml` → `api.slot_minutes` / `api.day_slot_minutes` / `api.timezone` |
 | Upstream JSON **structure** changed / a whole new format | `app/parsers/` (add or edit a parser) |
 | Database tables | `app/db.py` → add a new entry at the end of `MIGRATIONS` |
 | Switch to PostgreSQL or similar | Rewrite `app/db.py` + `app/repository.py`; nothing else changes |
@@ -113,7 +115,7 @@ Each layer only depends on the layer below it. A change usually touches only one
 
 Kit 4 sends one message every 2 minutes through the 42 Kaiserslautern Track2 gateway. The kit 4 team **re-uses the gateway's fields** for its own sensors, so some upstream names do not match their meaning (for example `laerm` means "noise", but here it carries the number of cars). The config file maps them:
 
-| Upstream field | API name | Unit | Meaning | Merged in a 15-min recording by |
+| Upstream field | API name | Unit | Meaning | Merged in a 15-minute `day` recording by |
 |---|---|---|---|---|
 | `count` | `vehicles` | count | Cars + bicycles (used for the official hackathon scoring) | sum |
 | `laerm` | `cars` | count | Cars detected | sum |

@@ -80,20 +80,19 @@ def test_generate_through_api(make_client):
     assert ingestor.generate(source, now=NOW).unchanged                              # nothing new yet
     assert ingestor.generate(source, now=NOW + timedelta(minutes=2)).readings_new >= n_sensors * len(SENSORS)
 
-    # 13:52 UTC is in the 14:45 German-time slot, together with 13:45 ... 13:50: 4 messages merged
+    # The newest report (13:52 UTC) is the newest 2-minute recording (14:52 German time)
     newest = c.get("/api/v1/latest").json()
-    assert list(newest) == ["2026-11-28T14:45:00+01:00"]
-    devices = newest["2026-11-28T14:45:00+01:00"]
+    assert list(newest) == ["2026-11-28T14:52:00+01:00"]
+    devices = newest["2026-11-28T14:52:00+01:00"]
     assert [d["id"] for d in devices] == ["1", "2", "3"]
     assert devices[0]["location"] == {"name": "Stiftsplatz, Kaiserslautern",
                                       "coordinates": {"latitude": 49.444, "longitude": 7.7687}, "crs": "EPSG:4326"}
     assert SENSORS <= set(devices[0]["sensors"])
     with c.app.state.db.connect() as conn:
         cars = [r["value"] for r in conn.execute(
-            "SELECT value FROM reading WHERE device_id = 'demis:1' AND metric = 'cars' "
-            "AND ts >= '2026-11-28T13:45:00Z' AND ts < '2026-11-28T14:00:00Z'")]
-    assert len(cars) == 4 and devices[0]["sensors"]["cars"] == sum(cars)
-    assert len(c.get("/api/v1/day?date=2026-11-28").json()) == 60          # 00:00 to 14:45 German time
+            "SELECT value FROM reading WHERE device_id = 'demis:1' AND metric = 'cars' AND ts = '2026-11-28T13:52:00Z'")]
+    assert devices[0]["sensors"]["cars"] == cars[0]
+    assert len(c.get("/api/v1/day?date=2026-11-28").json()) == 60          # 00:00 to 14:45, every 15 min
     summary = c.get("/api/v1/daysum?date=2026-11-27").json()["2026-11-27"]
     assert [d["id"] for d in summary] == ["1", "2", "3"]
     assert set(summary[0]["sensors"]["cars"]) == {"average", "median", "std_dev"}

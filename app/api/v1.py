@@ -2,12 +2,14 @@
 
 GET /api/v1/latest              the newest recording: {"<time>": [{"id", "location", "sensors": {...}}, ...]}
                                   location = {"name", "coordinates": {"latitude", "longitude"}, "crs": "EPSG:4326"}
-GET /api/v1/day?date=...        every recording of one day, oldest first (same shape)
+GET /api/v1/day?date=...        one day in 15-minute recordings (messages merged), oldest first (same shape)
 GET /api/v1/daysum?date=...     average, median and standard deviation of every sensor of every device for one day
 
-A "recording" is one time slot (default 15 minutes). The messages of one device inside the slot are merged
-per sensor, using the "aggregate" rule of the metric in config.yaml: counts are summed, levels averaged,
-max_speed takes the highest value.
+A "recording" is one time slot: 2 minutes for /latest (like the LoRa broadcast), 15 minutes for /day.
+The messages of one device inside a slot are merged per sensor, using the "aggregate" rule of the metric in
+config.yaml: counts are summed, levels averaged, max_speed takes the highest value.
+/latest shows a 2-minute recording once it is complete: when every device of the slot before has reported in it,
+or when its time is over. /day shows only finished 15-minute slots.
 "A day" and every time we show are in the time zone of config.yaml -> api.timezone (Europe/Berlin).
 
 POST /api/v1/ingest is for the upstream only (push intake), not for downstream users.
@@ -41,16 +43,18 @@ CRS = "EPSG:4326"
 _LOCATION_1 = {"name": "Stiftsplatz, Kaiserslautern", "coordinates": {"latitude": 49.444, "longitude": 7.7687},
                "crs": CRS}
 _DEVICE_1 = {"id": "1", "location": _LOCATION_1,
-             "sensors": {"bicycles": 3, "cars": 28, "interval_min": 2, "max_speed": 9.4, "pedestrians": 231,
-                         "pm10": 13.9, "pm2_5": 8.4, "temperature": 5.7, "vehicles": 31}}
+             "sensors": {"bicycles": 1, "cars": 4, "interval_min": 2, "max_speed": 9.4, "pedestrians": 31,
+                         "pm10": 13.9, "pm2_5": 8.4, "temperature": 5.7, "vehicles": 5}}
 _DEVICE_2 = {"id": "4",
              "location": {"name": "42 Kaiserslautern",
                           "coordinates": {"latitude": 49.440346, "longitude": 7.771338}, "crs": CRS},
-             "sensors": {"bicycles": 1, "cars": 17, "interval_min": 2, "max_speed": 13.6, "pedestrians": 4,
-                         "pm10": 9.2, "pm2_5": 5.6, "temperature": 5.1, "vehicles": 18}}
-_LATEST_EXAMPLE = {"2026-11-28T15:45:00+01:00": [_DEVICE_1, _DEVICE_2]}
-_DAY_EXAMPLE = {"2026-11-28T00:00:00+01:00": [_DEVICE_1, _DEVICE_2],
-                "2026-11-28T00:15:00+01:00": [_DEVICE_1, _DEVICE_2]}
+             "sensors": {"bicycles": 0, "cars": 2, "interval_min": 2, "max_speed": 13.6, "pedestrians": 1,
+                         "pm10": 9.2, "pm2_5": 5.6, "temperature": 5.1, "vehicles": 2}}
+_LATEST_EXAMPLE = {"2026-11-28T19:14:00+01:00": [_DEVICE_1, _DEVICE_2]}
+_DAY_1 = {**_DEVICE_1, "sensors": {"bicycles": 6, "cars": 31, "interval_min": 2, "max_speed": 10.1,
+                                    "pedestrians": 228, "pm10": 13.6, "pm2_5": 8.2, "temperature": 5.66, "vehicles": 37}}
+_DAY_EXAMPLE = {"2026-11-28T00:00:00+01:00": [_DAY_1],
+                "2026-11-28T00:15:00+01:00": [_DAY_1]}
 _DAYSUM_EXAMPLE = {"2026-11-28": [
     {"id": "1", "location": _LOCATION_1, "sensors": {
         "cars": {"average": 2.9, "median": 2, "std_dev": 2.4},
@@ -69,26 +73,29 @@ def _example(value: Any) -> dict:
 @data_router.get("/latest", response_model=dict[str, list[DeviceReport]], responses=_example(_LATEST_EXAMPLE),
                  summary="The newest recording")
 def latest(settings: Settings = Depends(get_settings), db: Database = Depends(get_db)):
-    """The newest time slot that has data, with every device that reported in it. `{}` if there is no data yet."""
+    """The newest complete time slot, with every device that reported in it. `{}` if there is no data yet."""
     step = settings.slot_minutes * 60
     with db.connect() as conn:
-        newest = repo.newest_ts(conn)
-        if newest is None:
+        end = _complete_until(conn, step)
+        if end is None:
             return {}
-        start = slot_floor(parse_iso(newest), step)
-        rows = repo.slot_reports(conn, step_seconds=step, since=to_iso(start),
-                                 until=to_iso(start + timedelta(seconds=step)))
+        start = end - timedelta(seconds=step)
+        rows = repo.slot_reports(conn, step_seconds=step, since=to_iso(start), until=to_iso(end))
     return _recordings(rows, get_zone(settings.timezone), settings)
 
 
 @data_router.get("/day", response_model=dict[str, list[DeviceReport]], responses=_example(_DAY_EXAMPLE),
-                 summary="Every recording of one day (oldest first)")
+                 summary="One day in 15-minute recordings (oldest first)")
 def day(date: Date | None = _DateParam, settings: Settings = Depends(get_settings), db: Database = Depends(get_db)):
-    """Every time slot of the day (00:00 to 24:00 German time) that has data, oldest first. `{}` if none."""
+    """The day (00:00 to 24:00 German time) in 15-minute recordings, oldest first. All messages of a device in
+    the 15 minutes are merged: counts summed, temperature / PM averaged, max_speed = highest. Only finished
+    15-minute slots are shown. `{}` if there is no data."""
     zone = get_zone(settings.timezone)
     start, end = _day_range(date, zone)
+    step = settings.day_slot_minutes * 60
+    end = min(end, slot_floor(utcnow(), step))                  # leave out the slot that is still running
     with db.connect() as conn:
-        rows = repo.slot_reports(conn, step_seconds=settings.slot_minutes * 60, since=to_iso(start), until=to_iso(end))
+        rows = repo.slot_reports(conn, step_seconds=step, since=to_iso(start), until=to_iso(end))
     return _recordings(rows, zone, settings)
 
 
@@ -116,6 +123,24 @@ def daysum(date: Date | None = _DateParam, settings: Settings = Depends(get_sett
             "std_dev": round(statistics.pstdev(vals), 2),
         }
     return {start.astimezone(zone).date().isoformat(): list(devices.values())}
+
+
+def _complete_until(conn, step: int) -> datetime | None:
+    """End of the newest complete time slot, or None if there is no data.
+
+    The newest slot is complete when its time is over, or when every device of the slot before it has
+    reported in it too. So a recording shows up as soon as the last device has sent its message,
+    without waiting for the end of the slot."""
+    newest = repo.newest_ts(conn)
+    if newest is None:
+        return None
+    start = slot_floor(parse_iso(newest), step)
+    end = start + timedelta(seconds=step)
+    if utcnow() >= end:
+        return end
+    before = repo.devices_between(conn, to_iso(start - timedelta(seconds=step)), to_iso(start))
+    now_in = repo.devices_between(conn, to_iso(start), to_iso(end))
+    return end if before <= now_in else start
 
 
 def _day_range(day_: Date | None, zone) -> tuple[datetime, datetime]:

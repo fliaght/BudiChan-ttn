@@ -59,6 +59,7 @@ class Settings:
     port: int
     cors_origins: list[str]
     slot_minutes: int
+    day_slot_minutes: int
     timezone: str
     db_path: Path
     raw_payload_days: int
@@ -184,7 +185,8 @@ def load_settings(config_path: str | Path | None = None) -> Settings:
         host=env.get("DC_HOST") or str(server.get("host", "127.0.0.1")),
         port=int(env.get("DC_PORT") or server.get("port", 9010)),
         cors_origins=list(server.get("cors_origins") or []),
-        slot_minutes=max(1, int(api.get("slot_minutes", 15))),
+        slot_minutes=max(1, int(api.get("slot_minutes", 2))),
+        day_slot_minutes=max(1, int(api.get("day_slot_minutes", 15))),
         timezone=str(api.get("timezone", "Europe/Berlin")),
         db_path=_resolve(env.get("DC_DB_PATH") or database.get("path", "data/datacenter.db")),
         raw_payload_days=int(retention.get("raw_payload_days", 30)),

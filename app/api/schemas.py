@@ -52,11 +52,11 @@ class DeviceReport(BaseModel):
     id: str = Field(description="Device ID (the LoRa device number)", examples=["1"])
     location: Location
     sensors: dict[str, int | float | str | None] = Field(
-        description="All sensor readings of the slot: {sensor name: value}. The device's messages in the slot are "
-                    "merged: counts summed, temperature / PM averaged, max_speed = highest. "
+        description="All sensor readings of the slot: {sensor name: value}. Normally one message per device; if "
+                    "there are more, they are merged: counts summed, temperature / PM averaged, max_speed = highest. "
                     "Sensors with no value are left out.",
-        examples=[{"bicycles": 3, "cars": 28, "max_speed": 9.4, "pedestrians": 231, "pm10": 13.9, "pm2_5": 8.4,
-                   "temperature": 5.7, "vehicles": 31}])
+        examples=[{"bicycles": 1, "cars": 4, "max_speed": 9.4, "pedestrians": 31, "pm10": 13.9, "pm2_5": 8.4,
+                   "temperature": 5.7, "vehicles": 5}])
 
 
 class SensorStats(BaseModel):

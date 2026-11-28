@@ -1,5 +1,6 @@
 import dataclasses
 import json
+from datetime import timedelta
 
 from app import repository as repo
 
@@ -32,41 +33,43 @@ A = loc("A", 49.5, 7.75)          # coordinates from the first report are kept f
 B = loc("B")
 
 REPORTS = [
-    {"sensor_id": "1", "location": "A", "lat": 49.5, "lon": 7.75, "time": "2026-11-28T10:01:00Z", "cars": 5,
+    {"sensor_id": "1", "location": "A", "lat": 49.5, "lon": 7.75, "time": "2026-11-20T10:01:00Z", "cars": 5,
      "temperature": 3.5, "pm2_5": 6.0, "max_speed": 8.2, "interval_min": 2},
-    {"sensor_id": "1", "location": "A", "time": "2026-11-28T10:09:00Z", "cars": 7,        # later, same slot
+    {"sensor_id": "1", "location": "A", "time": "2026-11-20T10:09:00Z", "cars": 7,        # later, same slot
      "pm2_5": 7.0, "max_speed": 9.6, "interval_min": 3},
-    {"sensor_id": "2", "location": "B", "time": "2026-11-28T10:14:59Z", "cars": 1, "note": "hi"},
-    {"sensor_id": "1", "location": "A", "time": "2026-11-28T10:15:00Z", "cars": 9, "temperature": 3.1},
-    {"sensor_id": "1", "location": "A", "time": "2026-11-28T23:10:00Z", "cars": 100},      # 00:10 German time = next day
+    {"sensor_id": "2", "location": "B", "time": "2026-11-20T10:14:59Z", "cars": 1, "note": "hi"},
+    {"sensor_id": "1", "location": "A", "time": "2026-11-20T10:15:00Z", "cars": 9, "temperature": 3.1},
+    {"sensor_id": "1", "location": "A", "time": "2026-11-20T23:10:00Z", "cars": 100},      # 00:10 German time = next day
 ]
 
 
 def test_day_groups_by_slot_in_local_time(make_client):
     c = make_client()
     ingest(c)                     # kit 6 reports every 2 minutes, 12:15:22 to 12:59:22 UTC = 13:15 to 13:59 German time
-    body = c.get("/api/v1/day?date=2026-11-28").json()
+    body = c.get("/api/v1/day?date=2026-11-28").json()       # day: 15-minute recordings
     assert list(body) == ["2026-11-28T13:15:00+01:00", "2026-11-28T13:30:00+01:00", "2026-11-28T13:45:00+01:00"]
     assert body["2026-11-28T13:45:00+01:00"] == [{"id": "6", "location": loc(None),
                                                   "sensors": {"vehicles": 0, "interval_min": 2}}]
     assert type(body["2026-11-28T13:45:00+01:00"][0]["sensors"]["vehicles"]) is int
+    latest = c.get("/api/v1/latest").json()                   # latest: 2-minute recordings
+    assert list(latest) == ["2026-11-28T13:58:00+01:00"]
     assert c.get("/api/v1/day?date=2026-11-27").json() == {}
 
 
 def test_day_merges_messages_in_a_slot_and_local_day_edges(make_client):
-    c = make_client()
+    c = make_client()                            # day uses 15-minute slots, so one slot holds several messages
     push_demis(c, REPORTS)
     # Two messages of sensor 1 in the 11:00 slot: counts summed, levels averaged, max_speed = highest,
     # interval_min = newest. Temperature came only once, so it is that one value.
-    assert c.get("/api/v1/day?date=2026-11-28").json() == {
-        "2026-11-28T11:00:00+01:00": [{"id": "1", "location": A,
+    assert c.get("/api/v1/day?date=2026-11-20").json() == {
+        "2026-11-20T11:00:00+01:00": [{"id": "1", "location": A,
                                        "sensors": {"cars": 12, "interval_min": 3, "max_speed": 9.6, "pm2_5": 6.5,
                                                    "temperature": 3.5}},
                                       {"id": "2", "location": B, "sensors": {"cars": 1, "raw.note": "hi"}}],
-        "2026-11-28T11:15:00+01:00": [{"id": "1", "location": A, "sensors": {"cars": 9, "temperature": 3.1}}],
+        "2026-11-20T11:15:00+01:00": [{"id": "1", "location": A, "sensors": {"cars": 9, "temperature": 3.1}}],
     }
-    assert c.get("/api/v1/day?date=2026-11-29").json() == {
-        "2026-11-29T00:00:00+01:00": [{"id": "1", "location": A, "sensors": {"cars": 100}}]}
+    assert c.get("/api/v1/day?date=2026-11-21").json() == {
+        "2026-11-21T00:00:00+01:00": [{"id": "1", "location": A, "sensors": {"cars": 100}}]}
 
 
 def test_day_across_clock_change(make_client):
@@ -81,17 +84,59 @@ def test_day_across_clock_change(make_client):
 def test_latest(make_client):
     c = make_client()
     assert c.get("/api/v1/latest").json() == {}
-    push_demis(c, REPORTS[:4])
+    push_demis(c, REPORTS[:4])                   # newest slot: 10:14 to 10:16 UTC, with sensors 1 and 2
     assert c.get("/api/v1/latest").json() == {
-        "2026-11-28T11:15:00+01:00": [{"id": "1", "location": A, "sensors": {"cars": 9, "temperature": 3.1}}]}
+        "2026-11-20T11:14:00+01:00": [{"id": "1", "location": A, "sensors": {"cars": 9, "temperature": 3.1}},
+                                      {"id": "2", "location": B, "sensors": {"cars": 1, "raw.note": "hi"}}]}
+
+
+def test_latest_waits_until_every_device_has_sent(make_client):
+    import time
+
+    from app.generators import seconds_to_next_slot, slot_floor
+    from app.timeutil import to_iso, utcnow
+
+    if seconds_to_next_slot(utcnow(), 120) < 5:
+        time.sleep(5)                            # do not run across the end of a slot
+    current = slot_floor(utcnow(), 120)
+    before = current - timedelta(seconds=120)
+    c = make_client()
+    push_demis(c, [{"sensor_id": "1", "time": to_iso(before), "cars": 1},
+                   {"sensor_id": "2", "time": to_iso(before), "cars": 2},
+                   {"sensor_id": "1", "time": to_iso(current), "cars": 3}])
+    # Sensor 2 has not sent in the current slot yet -> latest is still the complete slot before
+    assert [d["id"] for d in list(c.get("/api/v1/latest").json().values())[0]] == ["1", "2"]
+    assert list(c.get("/api/v1/latest").json()) == [to_local(before)]
+    # Sensor 2 sends -> the current slot is complete and shows up at once
+    push_demis(c, [{"sensor_id": "2", "time": to_iso(current), "cars": 4}])
+    assert list(c.get("/api/v1/latest").json()) == [to_local(current)]
+
+
+def test_day_leaves_out_the_running_15_minutes(make_client):
+    from app.generators import slot_floor
+    from app.timeutil import to_iso, utcnow
+
+    running = slot_floor(utcnow(), 900)
+    finished = running - timedelta(minutes=15)
+    c = make_client()
+    push_demis(c, [{"sensor_id": "1", "time": to_iso(finished), "cars": 1},
+                   {"sensor_id": "1", "time": to_iso(running), "cars": 2}])
+    for when in (finished, running):
+        day = c.get(f"/api/v1/day?date={to_local(when)[:10]}").json()
+        assert (to_local(when) in day) == (when == finished)
+
+
+def to_local(dt):
+    from app.timeutil import get_zone, to_local_iso
+    return to_local_iso(dt, get_zone("Europe/Berlin"))
 
 
 def test_daysum(make_client):
     c = make_client()
     push_demis(c, REPORTS)
-    body = c.get("/api/v1/daysum?date=2026-11-28").json()
-    assert list(body) == ["2026-11-28"]
-    one, two = body["2026-11-28"]
+    body = c.get("/api/v1/daysum?date=2026-11-20").json()
+    assert list(body) == ["2026-11-20"]
+    one, two = body["2026-11-20"]
     assert (one["id"], one["location"], two["id"], two["location"]) == ("1", A, "2", B)
     # Every value of the day counts (5, 7, 9), not only the last one per slot; 00:10 next day is left out
     assert one["sensors"]["cars"] == {"average": 7.0, "median": 7, "std_dev": 1.63}
@@ -170,12 +215,12 @@ def _with_track2_devices(settings, devices):
 def test_device_config_sets_location(make_client, settings):
     plain = make_client()
     ingest(plain)                                    # kit 6 has no location upstream
-    assert plain.get("/api/v1/latest").json()["2026-11-28T13:45:00+01:00"][0]["location"] == loc(None)
+    assert plain.get("/api/v1/latest").json()["2026-11-28T13:58:00+01:00"][0]["location"] == loc(None)
 
     # At start-up the details from config.yaml are written to the stored device ...
     lab = {"6": {"location": "Lab", "lat": 49.44, "lon": 7.77}}
     c = make_client(**_with_track2_devices(settings, lab))
-    assert c.get("/api/v1/latest").json()["2026-11-28T13:45:00+01:00"][0]["location"] == loc("Lab", 49.44, 7.77)
+    assert c.get("/api/v1/latest").json()["2026-11-28T13:58:00+01:00"][0]["location"] == loc("Lab", 49.44, 7.77)
     # ... and they also win over the upstream on every new message
     body = fixture_json("track2_kit6.json") | {"standort": "Somewhere else"}
     c.app.state.ingestor.ingest_payload(c.app.state.settings.source("track2"), json.dumps(body), body, mode="poll")
@@ -191,3 +236,19 @@ def test_device_config_is_checked():
     for bad in ({"4": {"lat": 49.5}}, {"4": {"lat": 91, "lon": 7}}, {"4": {"place": "x"}}):
         with pytest.raises(ConfigError):
             _device_details("x", bad)
+
+
+def test_next_poll_delay_follows_the_broadcast():
+    from datetime import datetime, timezone
+
+    from app.scheduler import next_poll_delay
+
+    sent = datetime(2026, 11, 28, 18, 14, 26, tzinfo=timezone.utc)          # last broadcast
+    at = lambda seconds: sent + timedelta(seconds=seconds)                 # noqa: E731
+    kw = {"period": 120, "after": 5, "fallback": 120}
+    assert next_poll_delay(at(6), sent, **kw) == 119           # just polled: wait for the next one (+5 s)
+    assert next_poll_delay(at(125), sent, **kw) == 5           # expected one is late: check again in 5 s
+    assert next_poll_delay(at(184), sent, **kw) == 5           # still inside the 60 s we wait for it
+    assert next_poll_delay(at(300), sent, **kw) == 120         # device silent: normal polling
+    assert next_poll_delay(at(0), None, **kw) == 120           # no data yet
+    assert next_poll_delay(at(-200), sent, **kw) == 120        # never wait longer than the fallback
