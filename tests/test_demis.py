@@ -92,7 +92,7 @@ def test_generate_through_api(make_client):
         cars = [r["value"] for r in conn.execute(
             "SELECT value FROM reading WHERE device_id = 'demis:1' AND metric = 'cars' AND ts = '2026-11-28T13:52:00Z'")]
     assert devices[0]["sensors"]["cars"] == cars[0]
-    assert len(c.get("/api/v1/day?date=2026-11-28").json()) == 60          # 00:00 to 14:45, every 15 min
+    assert len(c.get("/api/v1/day?date=2026-11-28").json()) == 14 * 30 + 26 + 1   # 00:00 to 14:52, every 2 min
     summary = c.get("/api/v1/daysum?date=2026-11-27").json()["2026-11-27"]
     assert [d["id"] for d in summary] == ["1", "2", "3"]
     assert set(summary[0]["sensors"]["cars"]) == {"average", "median", "std_dev"}

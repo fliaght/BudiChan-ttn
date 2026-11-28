@@ -24,8 +24,9 @@ server:
 
 api:
   slot_minutes: 2           # latest: time slot length (2 = every even minute), the same as the LoRa broadcast
-  day_slot_minutes: 15      # day: time slot length (15 = :00, :15, :30, :45). Fewer points, smaller responses;
-                            # the messages in a slot are merged by each metric's "aggregate" rule
+  day_slot_minutes: 2       # day: time slot length. 2 = the same recordings as latest (720 per day).
+                            # Set 15 for fewer points (96 per day); the messages in a slot are then merged
+                            # by each metric's "aggregate" rule
   timezone: Europe/Berlin   # "a day" in day / daysum is a day in this time zone; times are shown in it too
 
 database:

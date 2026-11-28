@@ -4,7 +4,7 @@ A small data center for LoRa sensor devices. It pulls sensor messages from a LoR
 
 It was built for the 42 Kaiserslautern hackathon (Track2). Our device there is **kit 4**: it counts cars, bicycles and pedestrians, and measures temperature, fine dust (PM2.5 / PM10) and peak speed.
 
-- **Simple API**: three endpoints (`latest`, `day`, `daysum`) for downstream apps. A new 2-minute recording right after every LoRa broadcast, 15-minute recordings for a whole day, German local time, locations in EPSG:4326.
+- **Simple API**: three endpoints (`latest`, `day`, `daysum`) for downstream apps. A new 2-minute recording right after every LoRa broadcast, German local time, locations in EPSG:4326.
 - **Config instead of code**: upstream field names, units, merge rules and device locations live in one config file ([`config.example.yaml`](config.example.yaml) is the template).
 - **Nothing gets lost**: every raw upstream message is saved, so data can be parsed again after a mapping change. Unknown fields are kept as `raw.<field>`.
 - **Demo data**: the built-in *Demis system* makes realistic fake sensor data, so frontends can be built before all sensors work.
@@ -16,7 +16,7 @@ It was built for the 42 Kaiserslautern hackathon (Track2). Our device there is *
 | `/guide` | **Downstream guide** (rendered from [docs/API.md](docs/API.md)). Send this link to downstream users |
 | `/docs` | API docs (Swagger). Generated automatically; you can try calls online |
 | `/api/v1/latest` | The newest complete recording (all devices in the newest 2-minute time slot) |
-| `/api/v1/day?date=YYYY-MM-DD` | One day (German time) in 15-minute recordings, oldest first |
+| `/api/v1/day?date=YYYY-MM-DD` | Every 2-minute recording of one day (German time), oldest first |
 | `/api/v1/daysum?date=YYYY-MM-DD` | Average, median and standard deviation of every sensor of every device for one day |
 | `/healthz` | Liveness check |
 
@@ -115,7 +115,7 @@ Each layer only depends on the layer below it. A change usually touches only one
 
 Kit 4 sends one message every 2 minutes through the 42 Kaiserslautern Track2 gateway. The kit 4 team **re-uses the gateway's fields** for its own sensors, so some upstream names do not match their meaning (for example `laerm` means "noise", but here it carries the number of cars). The config file maps them:
 
-| Upstream field | API name | Unit | Meaning | Merged in a 15-minute `day` recording by |
+| Upstream field | API name | Unit | Meaning | If two messages fall into one recording |
 |---|---|---|---|---|
 | `count` | `vehicles` | count | Cars + bicycles (used for the official hackathon scoring) | sum |
 | `laerm` | `cars` | count | Cars detected | sum |

@@ -46,18 +46,18 @@ REPORTS = [
 def test_day_groups_by_slot_in_local_time(make_client):
     c = make_client()
     ingest(c)                     # kit 6 reports every 2 minutes, 12:15:22 to 12:59:22 UTC = 13:15 to 13:59 German time
-    body = c.get("/api/v1/day?date=2026-11-28").json()       # day: 15-minute recordings
-    assert list(body) == ["2026-11-28T13:15:00+01:00", "2026-11-28T13:30:00+01:00", "2026-11-28T13:45:00+01:00"]
-    assert body["2026-11-28T13:45:00+01:00"] == [{"id": "6", "location": loc(None),
+    body = c.get("/api/v1/day?date=2026-11-28").json()
+    assert len(body) == 23                                    # one 2-minute recording per message
+    assert list(body)[0] == "2026-11-28T13:14:00+01:00" and list(body)[-1] == "2026-11-28T13:58:00+01:00"
+    assert body["2026-11-28T13:58:00+01:00"] == [{"id": "6", "location": loc(None),
                                                   "sensors": {"vehicles": 0, "interval_min": 2}}]
-    assert type(body["2026-11-28T13:45:00+01:00"][0]["sensors"]["vehicles"]) is int
-    latest = c.get("/api/v1/latest").json()                   # latest: 2-minute recordings
-    assert list(latest) == ["2026-11-28T13:58:00+01:00"]
+    assert type(body["2026-11-28T13:58:00+01:00"][0]["sensors"]["vehicles"]) is int
+    assert list(c.get("/api/v1/latest").json()) == ["2026-11-28T13:58:00+01:00"]   # day ends where latest is
     assert c.get("/api/v1/day?date=2026-11-27").json() == {}
 
 
 def test_day_merges_messages_in_a_slot_and_local_day_edges(make_client):
-    c = make_client()                            # day uses 15-minute slots, so one slot holds several messages
+    c = make_client(day_slot_minutes=15)         # long day slots, so one slot holds several messages
     push_demis(c, REPORTS)
     # Two messages of sensor 1 in the 11:00 slot: counts summed, levels averaged, max_speed = highest,
     # interval_min = newest. Temperature came only once, so it is that one value.
@@ -78,7 +78,7 @@ def test_day_across_clock_change(make_client):
                    {"sensor_id": "1", "time": "2026-10-25T22:59:00Z", "cars": 2},     # 23:59+01:00
                    {"sensor_id": "1", "time": "2026-10-25T23:00:00Z", "cars": 3}])    # next day
     assert list(c.get("/api/v1/day?date=2026-10-25").json()) == ["2026-10-25T00:00:00+02:00",
-                                                                "2026-10-25T23:45:00+01:00"]
+                                                                "2026-10-25T23:58:00+01:00"]
 
 
 def test_latest(make_client):
@@ -107,18 +107,20 @@ def test_latest_waits_until_every_device_has_sent(make_client):
     # Sensor 2 has not sent in the current slot yet -> latest is still the complete slot before
     assert [d["id"] for d in list(c.get("/api/v1/latest").json().values())[0]] == ["1", "2"]
     assert list(c.get("/api/v1/latest").json()) == [to_local(before)]
-    # Sensor 2 sends -> the current slot is complete and shows up at once
+    assert to_local(current) not in c.get(f"/api/v1/day?date={to_local(current)[:10]}").json()
+    # Sensor 2 sends -> the current slot is complete and shows up at once, in latest and in day
     push_demis(c, [{"sensor_id": "2", "time": to_iso(current), "cars": 4}])
     assert list(c.get("/api/v1/latest").json()) == [to_local(current)]
+    assert to_local(current) in c.get(f"/api/v1/day?date={to_local(current)[:10]}").json()
 
 
-def test_day_leaves_out_the_running_15_minutes(make_client):
+def test_day_with_longer_slots_leaves_out_the_running_one(make_client):
     from app.generators import slot_floor
     from app.timeutil import to_iso, utcnow
 
     running = slot_floor(utcnow(), 900)
     finished = running - timedelta(minutes=15)
-    c = make_client()
+    c = make_client(day_slot_minutes=15)
     push_demis(c, [{"sensor_id": "1", "time": to_iso(finished), "cars": 1},
                    {"sensor_id": "1", "time": to_iso(running), "cars": 2}])
     for when in (finished, running):
@@ -224,7 +226,7 @@ def test_device_config_sets_location(make_client, settings):
     # ... and they also win over the upstream on every new message
     body = fixture_json("track2_kit6.json") | {"standort": "Somewhere else"}
     c.app.state.ingestor.ingest_payload(c.app.state.settings.source("track2"), json.dumps(body), body, mode="poll")
-    assert c.get("/api/v1/day?date=2026-11-28").json()["2026-11-28T13:15:00+01:00"][0]["location"]["name"] == "Lab"
+    assert c.get("/api/v1/day?date=2026-11-28").json()["2026-11-28T13:14:00+01:00"][0]["location"]["name"] == "Lab"
 
 
 def test_device_config_is_checked():
